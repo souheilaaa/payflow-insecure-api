@@ -1,9 +1,12 @@
-fastapi==0.109.0
-uvicorn==0.27.0
-jinja2==3.1.2
-requests==2.31.0
-urllib3==1.26.16
-PyYAML==6.0.1
-python-multipart==0.0.6
-httpx==0.26.0
-pytest==8.0.0
+fastapi==0.167.0
+uvicorn==0.56.0
+jinja2==3.1.6
+requests==2.34.2
+PyYAML==6.0.4
+python-multipart==0.0.34
+httpx==0.29.0
+pytest==9.2.0
+# Dépendances transitives épinglées explicitement (sinon invisibles pour Trivy FS)
+starlette==1.10.0  # via fastapi
+urllib3==2.8.0     # via requests
+h11==0.16.0        # via uvicorn / httpx
