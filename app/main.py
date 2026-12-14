@@ -46,8 +46,8 @@ def check_partner_host(host: str):
 
 @app.post("/webhooks/parse-config")
 def parse_webhook_config(payload: WebhookConfigPayload):
-    # Unsafe YAML deserialization using full Loader
-    parsed = yaml.load(payload.config_yaml, Loader=yaml.Loader)
+    # CORRIGÉ (désérialisation) : safe_load ne crée que des types simples (dict, list, str...)
+    parsed = yaml.safe_load(payload.config_yaml)
     if not isinstance(parsed, dict):
         raise HTTPException(status_code=400, detail="Invalid YAML mapping")
     return {"status": "parsed", "config": parsed}
