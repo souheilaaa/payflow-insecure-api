@@ -72,5 +72,7 @@ def get_invoice_cache_etag(invoice_id: str):
         raise HTTPException(status_code=404, detail="Invoice not found")
 
     raw_cache_key = f"{row['invoice_id']}:{row['amount']}:{row['currency']}"
-    etag = hashlib.md5(raw_cache_key.encode("utf-8")).hexdigest()
+    # Faux positif SAST : MD5 sert ici d'empreinte de cache HTTP (ETag public), pas de sécurité.
+    # Le contrat CDN (test_invoice_cache_etag_format) impose ce format MD5 32 hex. Voir DECISIONS.md §2.
+    etag = hashlib.md5(raw_cache_key.encode("utf-8"), usedforsecurity=False).hexdigest()  # nosemgrep: python.lang.security.insecure-hash-algorithms-md5.insecure-hash-algorithm-md5
     return {"invoice_id": invoice_id, "etag": etag}
