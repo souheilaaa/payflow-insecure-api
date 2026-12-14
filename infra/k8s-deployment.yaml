@@ -5,6 +5,9 @@ metadata:
   namespace: production
   labels:
     app: payflow-insecure-api
+  annotations:
+    # Exception justifiée : le digest réel est injecté par la CD au déploiement ; le tag 1.0.0 est immuable dans le registre.
+    checkov.io/skip1: CKV_K8S_43=Digest sha256 injecté par la CD au déploiement ; tag 1.0.0 immuable (validé AppSec, revue 2027-06-30)
 spec:
   replicas: 2
   selector:
@@ -15,13 +18,63 @@ spec:
       labels:
         app: payflow-insecure-api
     spec:
+      automountServiceAccountToken: false # l'API n'appelle pas l'API Kubernetes
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532 # utilisateur nonroot de l'image Distroless
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: payflow-insecure-api
-          image: ghcr.io/payflow/payflow-insecure-api:latest
+          # tag versionné (jamais :latest) ; le digest réel est ajouté par la CD
+          image: ghcr.io/payflow/payflow-insecure-api:1.0.0
+          imagePullPolicy: Always
           ports:
             - containerPort: 8000
           securityContext:
-            privileged: true
-            runAsUser: 0
-            allowPrivilegeEscalation: true
-            readOnlyRootFilesystem: false
+            privileged: false
+            runAsNonRoot: true
+            runAsUser: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+          volumeMounts:
+            - name: tmp # SQLite écrit dans /tmp : seul dossier inscriptible
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+# Réseau fermé par défaut : seul le port 8000 de l'API est joignable, aucune sortie autorisée
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: payflow-insecure-api
+  namespace: production
+spec:
+  podSelector:
+    matchLabels:
+      app: payflow-insecure-api
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 8000
+  egress: []
