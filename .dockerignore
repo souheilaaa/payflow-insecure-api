@@ -1,0 +1,20 @@
+# Tout ce qui n'est pas nécessaire à l'exécution reste hors de l'image
+.git/
+.github/
+infra/
+tests/
+triage/
+.env
+.env.*
+**/__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.md
+*.sarif
+*.json
+Dockerfile*
+.dockerignore
+.gitleaks.toml
+.trivyignore
