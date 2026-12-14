@@ -1,5 +1,5 @@
 import hashlib
-import subprocess
+import re
 import yaml
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
@@ -9,6 +9,9 @@ from app.database import get_connection, init_db
 
 app = FastAPI(title=APP_NAME, version=APP_VERSION)
 init_db()
+
+# Nom d'hôte DNS valide uniquement (lettres, chiffres, points, tirets)
+HOSTNAME_PATTERN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?")
 
 
 class WebhookConfigPayload(BaseModel):
@@ -36,11 +39,10 @@ def list_merchant_transactions(merchant_id: str):
 
 @app.get("/diagnostics/check-host")
 def check_partner_host(host: str):
-    # Executes shell command directly with unsanitized query parameter (Command Injection)
-    cmd = f"echo Host check queued for {host}"
-    output = subprocess.check_output(cmd, shell=True, text=True)
-    return {"host": host, "status": "checked", "detail": output.strip()}
-
+    # CORRIGÉ (Command Injection) : validation stricte (allowlist) + plus aucun shell appelé
+    if not HOSTNAME_PATTERN.fullmatch(host):
+        raise HTTPException(status_code=400, detail="Invalid host")
+    return {"host": host, "status": "checked", "detail": f"Host check queued for {host}"}
 
 @app.post("/webhooks/parse-config")
 def parse_webhook_config(payload: WebhookConfigPayload):
