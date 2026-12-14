@@ -64,29 +64,73 @@ def parse_trivy_report(
     default_asset: str = "payflow-insecure-api",
     default_context: str = "INTERNET_FACING_CRITICAL",
 ) -> List[Dict[str, Any]]:
-    """
-    TODO:
-    Parse the real Trivy SCA report generated in Track 3:
-    - If `trivy_json_path` exists (`trivy fs --format json`), extract for each CVE:
-      `VulnerabilityID`, `PkgName`, `InstalledVersion`, `Severity`, and CVSS v3 score (if available).
-    - Otherwise, if `trivy_sarif_path` exists (SARIF format), extract `ruleId` and severity
-      from `runs[].results[]` and `runs[].tool.driver.rules[]`.
-    - Attach `asset_name = default_asset`, `asset_context = default_context`, and
-      `exploitability = "NO_KNOWN_EXPLOIT"` (or enrich with CISA KEV / reachability metadata).
-    - Return a normalized list matching the schema of `vuln_export.json`.
-    """
-    raise NotImplementedError("Implement parse_trivy_report() to ingest your real Trivy SCA output!")
+    
+    findings = []
+
+    # 1) Rapport JSON de Trivy (le cas normal)
+    if trivy_json_path.exists():
+        data = json.loads(trivy_json_path.read_text(encoding="utf-8"))
+        for result in data.get("Results") or []:
+            for v in result.get("Vulnerabilities") or []:
+                cvss = 0.0
+                for source in (v.get("CVSS") or {}).values():
+                    if source.get("V3Score"):
+                        cvss = float(source["V3Score"])
+                        break
+                findings.append({
+                    "cve_id": v["VulnerabilityID"],
+                    "package": v["PkgName"],
+                    "installed_version": v.get("InstalledVersion", "?"),
+                    "asset_name": default_asset,
+                    "asset_context": default_context,
+                    "severity": v.get("Severity", "LOW").upper(),
+                    "cvss_score": cvss,
+                    "exploitability": "NO_KNOWN_EXPLOIT",
+                })
+        return findings
+
+    # 2) Sinon, rapport SARIF
+    if trivy_sarif_path.exists():
+        data = json.loads(trivy_sarif_path.read_text(encoding="utf-8"))
+        for run in data.get("runs", []):
+            rules = {r["id"]: r for r in run["tool"]["driver"].get("rules", [])}
+            for res in run.get("results", []):
+                tags = rules.get(res["ruleId"], {}).get("properties", {}).get("tags", [])
+                severity = next((t.upper() for t in tags if t.upper() in SEVERITY_SCORES), "LOW")
+                findings.append({
+                    "cve_id": res["ruleId"],
+                    "package": "?",
+                    "installed_version": "?",
+                    "asset_name": default_asset,
+                    "asset_context": default_context,
+                    "severity": severity,
+                    "cvss_score": 0.0,
+                    "exploitability": "NO_KNOWN_EXPLOIT",
+                })
+        return findings
+
+    raise FileNotFoundError("Aucun rapport Trivy trouvé dans triage/")
 
 
 def evaluate_vulnerability(vuln: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    TODO:
-    1. Look up ctx_score, sev_score, and exp_score from the lookup tables above.
-    2. Calculate total_score = ctx_score * sev_score * exp_score.
-    3. Assign `priority` (P0..P4), `sla`, and `action` according to the risk matrix.
-    4. Return an enriched dictionary ready for sorting and Markdown reporting.
-    """
-    raise NotImplementedError("Implement evaluate_vulnerability() for Track 6!")
+    ctx =ASSET_CONTEXT_SCORES.get(vuln["asset_context"], 1)
+    sev = SEVERITY_SCORES.get(vuln["severity"].upper(), 1)
+    exp = EXPLOITABILITY_SCORES.get(vuln["exploitability"], 1)
+    score = ctx * sev * exp
+
+    if score >= 18:
+        priority, sla = "P0", "< 24h"
+    elif score >= 12:
+        priority, sla = "P1", "7 jours"
+    elif score >= 6:
+        priority, sla = "P2", "30 jours"
+    elif score >= 2:
+        priority, sla = "P3", "90 jours"
+    else:
+        priority, sla = "P4", "Clôturé (faux positif / non atteignable)"
+
+    return {**vuln, "calcul": f"{ctx}×{sev}×{exp}", "score": score,
+            "priority": priority, "sla": sla}
 
 
 def generate_markdown_report(
@@ -94,14 +138,27 @@ def generate_markdown_report(
     trivy_results: List[Dict[str, Any]],
     output_path: Path,
 ) -> None:
-    """
-    TODO:
-    Generate `triage/report_p0_p4.md` containing 3 sections:
-    1. Comparative Summary (P0, P1, P2, P3, P4 counts: Enriched Mock vs. Real Trivy SCA).
-    2. Detailed Ranking — Enriched Mock Dataset (`vuln_export.json`) sorted by descending score.
-    3. Detailed Ranking — Real Trivy SCA Output (`payflow-insecure-api`) sorted by descending score.
-    """
-    raise NotImplementedError("Implement generate_markdown_report() for Track 6!")
+    def count(results, p):
+        return sum(1 for r in results if r["priority"] == p)
+
+    def table(results):
+        rows = ["| # | Priorité | Score | Calcul | CVE | Paquet | Version | CVSS | Exploitabilité | SLA |",
+                "|---|---|---|---|---|---|---|---|---|---|"]
+        for i, r in enumerate(results, 1):
+            rows.append(f"| {i} | **{r['priority']}** | {r['score']} | {r['calcul']} | {r['cve_id']} "
+                        f"| {r['package']} | {r['installed_version']} | {r['cvss_score']} "
+                        f"| {r['exploitability']} | {r['sla']} |")
+        return rows
+
+    lines = ["# Rapport de priorisation P0-P4 — PayFlow", "",
+             "Score = Contexte (1-3) × Sévérité (1-3) × Exploitabilité (0-3)", "",
+             "## 1. Comparaison des priorités", "",
+             "| Priorité | Mock enrichi | Trivy réel |", "|---|---|---|"]
+    for p in ["P0", "P1", "P2", "P3", "P4"]:
+        lines.append(f"| {p} | {count(mock_results, p)} | {count(trivy_results, p)} |")
+    lines += ["", "## 2. Classement — Mock enrichi (`vuln_export.json`)", ""] + table(mock_results)
+    lines += ["", "## 3. Classement — Trivy réel (`trivy_initial_report.json`)", ""] + table(trivy_results)
+    output_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def main() -> None:
