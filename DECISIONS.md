@@ -95,11 +95,12 @@ Les 7 workflows sont verts sur `main` : tests, Gitleaks, TruffleHog, Semgrep, Tr
 * **Kubernetes :**
   * non-root (65532), `privileged: false`, `allowPrivilegeEscalation: false` ;
   * `readOnlyRootFilesystem` (avec un `/tmp` jetable pour SQLite), `drop: ALL`, seccomp ;
-  * limites CPU et mémoire, sondes `/health`, image fixée par digest (pas `:latest`) ;
+  * limites CPU et mémoire, sondes `/health`, image au tag versionné `1.0.0` (pas `:latest`) ;
   * une **NetworkPolicy** : on n'entre que par le port 8000, et aucune sortie n'est autorisée.
-* **2 exceptions justifiées**, chacune avec une raison, un validateur et une date de revue :
+* **3 exceptions justifiées**, chacune avec une raison, un validateur et une date de revue :
   * `CKV_GCP_62` : les logs d'accès au bucket sont centralisés au niveau de l'organisation (validé AppSec, revue le 2027-06-30) ;
   * `CKV_GCP_79` : la version PostgreSQL 15 est imposée par l'application, et la montée de version est planifiée (validé AppSec, revue le 2027-06-30).
+  * `CKV_K8S_43` (dans `k8s-deployment.yaml`) : l'image n'est pas fixée par digest dans le fichier, car le digest `sha256` est injecté par la CD au déploiement ; le tag `1.0.0` est immuable dans le registre (validé AppSec, revue le 2027-06-30).
 
 ---
 
