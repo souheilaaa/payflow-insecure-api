@@ -21,4 +21,13 @@ jobs:
 
       - name: Semgrep scan
         run: |
-          semgrep scan
+          semgrep scan --config p/default --config p/owasp-top-ten \
+            --exclude .github/workflows/tests.yml \
+            --sarif --output semgrep.sarif --error
+
+      - name: Upload SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep
